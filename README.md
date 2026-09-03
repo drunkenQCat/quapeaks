@@ -23,6 +23,7 @@ REAPER 在首次导入媒体时生成 `.ReaPeaks` 峰值文件，用于波形 / 
 - **精度契约**：wave 层与 Python 参考实现逐字节一致；spectral ±1 容差；loudness 1 ulp 容差。
 - **abi3 wheel**：单份 wheel 覆盖多个 Python 版本（requires-python ≥ 3.10）。
 - **容器方言**：`flavor="reapeaks"` 吐 `RPKN`，与 REAPER 真机产物逐字节一致（这是格式正确性的独立基准，缺省即此）；`flavor="quapeaks"` 同布局但吐 `QPK`+版本位，允许携带 REAPER 不认的自研层。
+- **自研波形层**：`set_self_peaks(sample_rate, division, peaks)` 可把上游算好的单声道 int8 min/max 峰作为 `div = -(int)'m'` 层追加到容器末尾（仅 `flavor="quapeaks"` 可用）。层自带 `(sample_rate, division)`，不存取整后的峰值每秒。
 - **文件命名策略**：本包只产出 bytes，不落盘；产物规范后缀由 `quapeaks.FILE_SUFFIX`（`.quapeaks`）给出，`quapeaks.REAPER_SUFFIXES` 列出 REAPER 自有的 `.ReaPeaks` 拼写，供读取既有缓存时做大小写不敏感匹配。
 
 ## 安装

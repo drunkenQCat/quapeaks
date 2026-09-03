@@ -10,9 +10,10 @@
 //! 并行：`feed` 内（rayon）按层并行；bulk 场景（一次性大块）自动获得
 //! 最大并行度。GIL 释放由 `py.rs` 负责，本层无 Python 依赖。
 
-use crate::format::{self, LayerData, MipmapHeader};
+use crate::format::{self, Flavor, LayerData, MipmapHeader};
 use crate::loudness::LoudnessLayer;
 use crate::options::{Feature, OptionsError, StreamerOptions};
+use crate::selfwave::{SelfWave, SelfWaveError};
 use crate::spectral::SpectralLayer;
 use crate::wave::WaveLayer;
 
@@ -30,6 +31,8 @@ pub struct ReapeaksStreamer {
     spectral_layers: Vec<SpectralLayer>,
     // loudness 固定两层：div = sr/40（层1）、sr/2（层2）
     loudness_layers: Vec<LoudnessLayer>,
+    /// MAW 自研波形层（上游算好后注入）；None 表示不写该层。
+    self_wave: Option<SelfWave>,
     /// 是否已 finish（finish 之后禁止 feed）。
     finished: bool,
 }
@@ -75,6 +78,7 @@ impl ReapeaksStreamer {
             wave_layers,
             spectral_layers,
             loudness_layers,
+            self_wave: None,
             finished: false,
         })
     }
@@ -166,7 +170,27 @@ impl ReapeaksStreamer {
         self.assemble(src_timestamp, src_filesize)
     }
 
-    /// 组装 RPKN（wave flush → loudness pad/truncate → spectral trim → assemble）。
+    /// 注入 MAW 自研波形层（单声道 int8 min/max 峰）。
+    ///
+    /// 峰数据由上游算好后传入 —— 内核刻意不重实现提取算法。仅
+    /// `Flavor::Native` 可用；该层总是排在数据段最后，不影响前面各层的偏移。
+    pub fn set_self_peaks(
+        &mut self,
+        sample_rate: u32,
+        division: u32,
+        peaks: Vec<u8>,
+    ) -> Result<(), StreamerError> {
+        if self.options.flavor != Flavor::Native {
+            return Err(StreamerError::SelfPeaksNeedNative);
+        }
+        let wave =
+            SelfWave::new(sample_rate, division, peaks).map_err(StreamerError::BadSelfPeaks)?;
+        self.self_wave = Some(wave);
+        Ok(())
+    }
+
+    /// 组装容器字节（wave flush → loudness pad/truncate → spectral trim →
+    /// 自研层 → assemble）。
     fn assemble(&mut self, src_timestamp: i32, src_filesize: i32) -> Vec<u8> {
         // wave：flush 残留
         for layer in &mut self.wave_layers {
@@ -254,6 +278,12 @@ impl ReapeaksStreamer {
                 data: loud_data,
             });
         }
+        if let Some(self_wave) = self.self_wave.clone() {
+            layers.push(LayerData {
+                headers: vec![self_wave.header()],
+                data: vec![self_wave.section()],
+            });
+        }
         format::assemble(
             self.options.flavor,
             self.channels as u8,
@@ -270,12 +300,22 @@ impl ReapeaksStreamer {
 pub enum StreamerError {
     /// `finish()` 之后再次 `feed`。
     FeedAfterFinish,
+    /// 自研波形层只在 `Flavor::Native`（QPK）下合法：REAPER 不认识这个
+    /// div，用 RPKN 吐出去等于把文件谎报成 REAPER 原生格式。
+    SelfPeaksNeedNative,
+    /// 自研波形数据不合法
+    BadSelfPeaks(SelfWaveError),
 }
 
 impl std::fmt::Display for StreamerError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             StreamerError::FeedAfterFinish => write!(f, "finish() 之后不能再 feed()"),
+            StreamerError::SelfPeaksNeedNative => write!(
+                f,
+                "自研波形层要求 flavor='quapeaks'；RPKN 方言不得携带 REAPER 不认的层"
+            ),
+            StreamerError::BadSelfPeaks(err) => write!(f, "自研波形层无效: {err}"),
         }
     }
 }
@@ -504,5 +544,114 @@ mod tests {
             assert_eq!(got, e, "peak {i}");
         }
         assert_eq!(data.len(), 8);
+    }
+
+    // ---- 自研波形层：集成（不是层自身的单元向量） ----
+
+    #[test]
+    fn self_peaks_layer_is_appended_last_without_disturbing_others() {
+        let sr = 48_000u32;
+        let pcm: Vec<u8> = (0..(sr as usize) * 2)
+            .flat_map(|i| {
+                let v: i16 = if (i / 40) % 2 == 0 { 12_000 } else { -12_000 };
+                v.to_le_bytes()
+            })
+            .collect();
+
+        let run = |with_self: bool, flavor: Flavor| -> Vec<u8> {
+            let mut opts = StreamerOptions::new(
+                sr,
+                1,
+                None,
+                Some(vec![Feature::Wave, Feature::Spectral, Feature::Loudness]),
+                3,
+            )
+            .unwrap();
+            opts.flavor = flavor;
+            let mut s = ReapeaksStreamer::new(sr, 1, opts).unwrap();
+            s.feed(&pcm).unwrap();
+            if with_self {
+                s.set_self_peaks(1_000, 10, vec![1u8, 2, 3, 4, 5, 6])
+                    .unwrap();
+            }
+            s.finish(1_700_000_000, 42)
+        };
+
+        let base = run(false, Flavor::Native);
+        let with = run(true, Flavor::Native);
+
+        let base_count = base[5] as usize;
+        let with_count = with[5] as usize;
+        assert_eq!(with_count, base_count + 1, "mipmap_count 必须 +1");
+        assert_eq!(base_count, 8, "前提：wave×3 + spectral×3 + loudness×2");
+
+        let base_table_end = 18 + base_count * 8;
+        let with_table_end = 18 + with_count * 8;
+
+        // 全局头里只有 mipmap_count（第 5 字节）该变；channels 与
+        // sample_rate / src_timestamp / src_filesize 必须原样不动。
+        assert_eq!(base[4], with[4], "channels 不得因加层而变");
+        assert_eq!(with[5], base[5] + 1, "mipmap_count 必须恰好 +1");
+        assert_eq!(&base[6..18], &with[6..18], "采样率与来源签名不得变动");
+        // 原有条目的表项原样保留，新条目落在表尾且 token 正确
+        assert_eq!(
+            &base[18..base_table_end],
+            &with[18..base_table_end],
+            "既有层的 mipmap 表项不得改动"
+        );
+        let new_hdr = &with[base_table_end..with_table_end];
+        assert_eq!(
+            i32::from_le_bytes(new_hdr[0..4].try_into().unwrap()),
+            crate::selfwave::DIV_SELF
+        );
+        assert_eq!(u32::from_le_bytes(new_hdr[4..8].try_into().unwrap()), 3);
+
+        // 表变长使数据段整体平移；with 的数据段 = base 的数据段 ++ 自研层段。
+        // 只能比同长度前缀，整段比较必然差出那 14 字节。
+        let base_data_len = base.len() - base_table_end;
+        assert_eq!(
+            &base[base_table_end..],
+            &with[with_table_end..with_table_end + base_data_len],
+            "自研层不得扰动既有层的数据"
+        );
+        // 新层接在末尾：8B 前缀（自身 sr + division）+ 6B 峰
+        let tail = &with[with_table_end + (base.len() - base_table_end)..];
+        assert_eq!(
+            &tail[0..8],
+            [1_000u32.to_le_bytes(), 10u32.to_le_bytes()].concat()
+        );
+        assert_eq!(&tail[8..], &[1, 2, 3, 4, 5, 6]);
+    }
+
+    #[test]
+    fn self_peaks_rejected_under_reaper_flavor() {
+        // RPKN 方言携带 REAPER 不认的层 = 谎报格式，必须拒绝而不是静默写入。
+        let mut opts = StreamerOptions::new(48_000, 1, None, Some(vec![Feature::Wave]), 1).unwrap();
+        opts.flavor = Flavor::Reaper;
+        let mut s = ReapeaksStreamer::new(48_000, 1, opts).unwrap();
+        s.feed(&[0u8; 512]).unwrap();
+        assert_eq!(
+            s.set_self_peaks(1_000, 10, vec![1, 2]),
+            Err(StreamerError::SelfPeaksNeedNative)
+        );
+    }
+
+    #[test]
+    fn self_peaks_validation_surfaces_as_streamer_error() {
+        let mut opts = StreamerOptions::new(48_000, 1, None, Some(vec![Feature::Wave]), 1).unwrap();
+        opts.flavor = Flavor::Native;
+        let mut s = ReapeaksStreamer::new(48_000, 1, opts).unwrap();
+        assert_eq!(
+            s.set_self_peaks(1_000, 10, vec![]),
+            Err(StreamerError::BadSelfPeaks(SelfWaveError::Empty))
+        );
+        assert_eq!(
+            s.set_self_peaks(1_000, 10, vec![1, 2, 3]),
+            Err(StreamerError::BadSelfPeaks(SelfWaveError::OddLength(3)))
+        );
+        assert_eq!(
+            s.set_self_peaks(1_000, 0, vec![1, 2]),
+            Err(StreamerError::BadSelfPeaks(SelfWaveError::ZeroDivision))
+        );
     }
 }

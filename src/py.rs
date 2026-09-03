@@ -106,6 +106,30 @@ impl ReapeaksStreamer {
         result.map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
+    /// 注入 MAW 自研波形层（单声道 int8 min/max 峰），在 `finish()` 时写入。
+    ///
+    /// 峰数据由上游（MAW 的 Python 波形管线，ffmpeg `-ac 1` 后逐桶取 min/max）
+    /// 算好传入 —— 内核刻意不重实现提取算法。
+    ///
+    /// :param sample_rate: 该层自身的 PCM 采样率（不是容器头采样率）
+    /// :param division: 每峰样本数；精确峰值每秒 = sample_rate / division
+    /// :param peaks: `npeak * 2` 字节，逐峰 (int8 min, int8 max)
+    ///
+    /// 仅 `flavor="quapeaks"` 可用：该层 div token REAPER 不认识，用 RPKN 吐出
+    /// 去等于把文件谎报成 REAPER 原生格式。该层恒排在数据段最末，不影响前序层。
+    fn set_self_peaks(
+        &mut self,
+        py: Python<'_>,
+        sample_rate: u32,
+        division: u32,
+        #[gen_stub(override_type(type_repr = "bytes"))] peaks: &[u8],
+    ) -> PyResult<()> {
+        let inner = &mut self.inner;
+        let owned = peaks.to_vec();
+        let result = py.detach(move || inner.set_self_peaks(sample_rate, division, owned));
+        result.map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
     /// 冲刷并返回完整容器字节（方言由构造期 `flavor` 决定）。
     #[pyo3(signature = (src_timestamp=0, src_filesize=0))]
     fn finish(

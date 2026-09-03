@@ -7,6 +7,7 @@
 pub mod format;
 pub mod loudness;
 pub mod options;
+pub mod selfwave;
 pub mod spectral;
 pub mod streamer;
 pub mod wave;
@@ -21,4 +22,5 @@ pub use format::{
     assemble, Flavor, LayerData, MipmapHeader, NATIVE_MAGIC, NATIVE_VERSION, REAPER_MAGIC,
 };
 pub use options::{Feature, OptionsError, StreamerOptions};
+pub use selfwave::{SelfWave, SelfWaveError, BYTES_PER_PEAK, DIV_SELF, PREFIX_LEN};
 pub use streamer::ReapeaksStreamer;

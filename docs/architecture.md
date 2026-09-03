@@ -74,6 +74,35 @@ magic 是**参数**（`Flavor`），不是常量替换。两种方言共用同�
 2. **REAPER 兼容模式留在公开 API 里，不做成测试内部专用。** 否则真机逐字节
    对照这条基准会随内部重构悄悄失效，而没有任何外部信号能发现它。
 
+## 4c. 自研波形层（`div = -(int)'m'`）
+
+MAW 的自研波形是**另一条管线**算出来的（`maw/waveform.py`：ffmpeg
+`-map 0:a:0 -ac 1 -ar <pcm_rate>` 后逐桶取 min/max，量化到 int8），与内核从
+喂入 PCM 得到的 wave mipmap 在采样率、声道数、量化宽度上全都不同，互相推不出来。
+把波形缓存从工程 JSON 里剥离之后，这一层就是它唯一的归宿。
+
+```text
+mipmap 表项   div = -(int)'m' = -109 , npeak = 峰值数（不含前缀）
+数据段        4B sample_rate(u32) | 4B division(u32) | npeak × 2B (int8 min, int8 max)
+数据段长度    8 + npeak * 2         —— 注意不是 channels × npeak × 单位宽
+层位置        恒为数据段最末一层
+```
+
+四条要点：
+
+1. **层自带 `(sample_rate, division)`**，不存取整后的峰值每秒。16 kHz ÷ 53 =
+   301.8868 一旦被取整成 302，按比例缩放会让 900 s 末端错 331 ms —— 刻度只能
+   由这两个数还原。且本层的 `sample_rate` 是它**自己**的 PCM 采样率，与全局头
+   那个（源媒体采样率）不是一回事。
+2. **本层恒单声道**（提取侧已 `-ac 1`）。容器头的 `channels` 是媒体原生声道数
+   （双声道媒体上就是 2，真机 fixture `tone_dual` 即为证），所以解析该层时
+   **绝不能用全局 `channels`**，否则按 2 声道读 1 声道数据会字节错位、吃掉
+   后续所有层的偏移。
+3. **只在 `Flavor::Native` 下可写。** `set_self_peaks` 在 RPKN 方言下直接报
+   `ValueError` —— 往标着 REAPER 格式的文件里塞 REAPER 不认的层等于谎报格式。
+4. 加层会让 mipmap 表多 8 字节、既有层数据整体平移，但**每层内容逐字节不变**
+   （`tests/test_self_peaks.py` 与 streamer 集成测试双向钉住这一点）。
+
 ## 5. Python API（`quapeaks` 模块）
 
 ```python
