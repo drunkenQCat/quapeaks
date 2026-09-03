@@ -1,12 +1,12 @@
-# Golden 生成与验证方案（reapeaks-rs）
+# Golden 生成与验证方案（quapeaks）
 
 > 参考蓝本：`moys-asr-workflow/tests/test_data/`（`FIXTURES.md`、`gen_fixtures.py`、
 > `test_reapeaks.py`、`test_reapeaks_fixture.py`）。本方案把 MAW 已跑通的
-> "REAPER 真机 fixture + 确定性合成输入 + 分层断言" 机制平移/升级到 reapeaks-rs。
+> "REAPER 真机 fixture + 确定性合成输入 + 分层断言" 机制平移/升级到 quapeaks。
 
 ## 1. 总原则（继承自 MAW）
 
-1. **媒体文件（wav）不入库**：`*.wav` 进 `.gitignore`（MAW 仓库根 `.gitignore` 已有 `*.wav` 与调试产物 `*.ReaPeaks.maw` 的约定，reapeaks-rs 照搬）；fixture 源 wav 由确定性生成器按需现场重建。
+1. **媒体文件（wav）不入库**：`*.wav` 进 `.gitignore`（MAW 仓库根 `.gitignore` 已有 `*.wav` 与调试产物 `*.ReaPeaks.maw` 的约定，quapeaks 照搬）；fixture 源 wav 由确定性生成器按需现场重建。
 2. **`.ReaPeaks`（REAPER 真机产物）可入库**：它是解析字节级兼容性的真实基准，且是小型二进制数据。
 3. **fixture 缺失时测试 auto-skip**，不阻塞其余测试；fixture 放回后自动启用（沿用 `_fixture_present` 模式）。
 4. **验证命令与 MAW 一致**：`uv run python -m unittest discover -s tests -p "test_*.py"`；Rust 侧另跑 `cargo test`。
@@ -70,7 +70,7 @@
 | 层 | 工具 | 环境依赖 | 内容 |
 |---|---|---|---|
 | L1 | `cargo test` | 无 | 格式骨架、bucket 边界、chunk 切分不变性、声道、开关矩阵 |
-| L2 | `python -m unittest`（`test_reapeaks_rust_differential.py`） | numpy（可选）、Python 参考实现、已构建的 reapeaks | 差分：wave 逐字节 / spectral ±1 / loudness 1ulp；开关组合 |
+| L2 | `python -m unittest`（`test_reapeaks_rust_differential.py`） | numpy（可选）、Python 参考实现、已构建的 quapeaks | 差分：wave 逐字节 / spectral ±1 / loudness 1ulp；开关组合 |
 | L3 | `python -m unittest`（`test_reapeaks_fixture.py`） | numpy、fixture 文件（缺失 auto-skip） | 语义断言 + 生成对比 + 往返可解析 |
 | 集成 | `python -m unittest`（`test_media_pipe.py`） | ffmpeg | 真实媒体经 ffmpeg pipe → Rust streamer → 生成 → MAW parser 解析 → 源签名匹配 |
 | 性能 | `bench/bench_compare.py`（独立脚本，不进 CI 断言） | numpy、ffmpeg、参考实现 | 小文件 sanity → 1h / 2h：墙钟、峰值内存、输出一致性抽查 |
@@ -92,7 +92,7 @@
 - 输出：墙钟、峰值 RSS、输出 SHA-256（wave 层）一致性
 - 按 prompt.md 约定：小文件先跑，全部功能完成后再生成 1h/2h 大文件做最终验收。
 
-## 7. 文件布局（reapeaks-rs）
+## 7. 文件布局（quapeaks）
 
 ```
 Cargo.toml / pyproject.toml（maturin）
@@ -121,7 +121,7 @@ GitHub Actions：ubuntu-latest；`apt install python3-dev` + `pip install maturi
 
 1. **仓库公开；许可证策略**：
    - `gen_fixtures.py` 独立重写（代码自写，信号设计借鉴 MAW 的分段事实），避免 AGPL 传染。
-   - L2 差分用的 Python 参考实现（带开关版，见 ③）随本仓库发布：作者同为 MAW 版权人，有权以宽松许可证（与 reapeaks-rs 主许可证一致）双授权该参考副本；MAW 侧文件保持 AGPL 不变。若后续希望参考副本继续 AGPL，需调整公开策略——此处先按宽松授权记录。
+   - L2 差分用的 Python 参考实现（带开关版，见 ③）随本仓库发布：作者同为 MAW 版权人，有权以宽松许可证（与 quapeaks 主许可证一致）双授权该参考副本；MAW 侧文件保持 AGPL 不变。若后续希望参考副本继续 AGPL，需调整公开策略——此处先按宽松授权记录。
    - `tone*.wav.ReaPeaks` 为 REAPER 输出的事实数据文件，作为 fixture 入库。
 2. **三个 REAPER fixture 全部入库**：`tone30.wav.ReaPeaks`（4.9 MB，长时长）、`tone_dual.wav.ReaPeaks`、`tone_48k.wav.ReaPeaks`；源 wav 仍 gitignore + 确定性重建。
 3. **Python 参考补 features / mipmaps 开关**：参考实现升级为产品基线（与 Rust 同构的开关语义），L2 差分测试直接对比同仓库的带开关参考，覆盖全部开关组合；MAW 侧后续接入时可先用全开输出。

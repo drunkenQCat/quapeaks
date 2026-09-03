@@ -1,8 +1,10 @@
-# reapeaks-rs
+# quapeaks
 
-REAPER `.ReaPeaks`（RPKN v1.1）流式生成器：Rust 内核 + PyO3 绑定。发行名与 Python 模块名统一为 `reapeaks`，仓库名沿用 `reapeaks-rs`。
+REAPER `.ReaPeaks`（RPKN v1.1）流式生成器：Rust 内核 + PyO3 绑定。发行名与 Python 模块名统一为 `quapeaks`。
 
-仓库：[https://github.com/drunkenQCat/reapeaks-rs](https://github.com/drunkenQCat/reapeaks-rs)
+仓库：[https://github.com/drunkenQCat/quapeaks](https://github.com/drunkenQCat/quapeaks)
+
+本仓由 [drunkenQCat/reapeaks-rs](https://github.com/drunkenQCat/reapeaks-rs) 改名而来，保留全量提交历史与标签；`v0.1.0`–`v0.3.1` 及更早标签属前身时代，对应 PyPI 发行名 `reapeaks`。
 
 ## 这是什么
 
@@ -24,14 +26,14 @@ REAPER 在首次导入媒体时生成 `.ReaPeaks` 峰值文件，用于波形 / 
 ## 安装
 
 ```bash
-pip install reapeaks
+pip install quapeaks
 ```
 
 从源码构建（需要 Rust ≥ 1.83 与 maturin；先由 stub_gen 生成类型桩，再打 wheel）：
 
 ```bash
 pip install maturin
-cargo run --bin stub_gen --features py   # 生成 python/reapeaks/_native.pyi（构建产物）
+cargo run --bin stub_gen --features py   # 生成 python/quapeaks/_native.pyi（构建产物）
 maturin build --release --out dist
 pip install dist/*.whl
 ```
@@ -46,10 +48,10 @@ maturin develop
 ## 快速上手
 
 ```python
-import reapeaks
+import quapeaks
 
 # 流式：适合接 ffmpeg pipe，内存有界
-s = reapeaks.ReapeaksStreamer(
+s = quapeaks.ReapeaksStreamer(
     sample_rate=48000,
     channels=2,
     divs=None,                 # None → 默认约 300/20/1 峰值每秒
@@ -60,7 +62,7 @@ s.feed(chunk_bytes)            # s16le 交错 PCM，可任意分块
 data = s.finish(src_timestamp=0, src_filesize=0)   # -> bytes（完整 .ReaPeaks）
 
 # bulk：一次性传入整段 PCM，内部全量并行
-data = reapeaks.generate(
+data = quapeaks.generate(
     pcm_bytes, 48000, 2,
     features=["wave", "spectral", "loudness"],
     mipmap_levels=3,
@@ -117,7 +119,7 @@ src/
   format.rs                           # RPKN 字节组装
   py.rs                               # PyO3 绑定薄层（py feature）
   bin/stub_gen.rs                     # 类型桩生成器（cargo run --bin stub_gen --features py）
-python/reapeaks/                      # Python 面：__init__.py 再导出 + py.typed
+python/quapeaks/                      # Python 面：__init__.py 再导出 + py.typed
 tests/
   test_reapeaks_rust_differential.py  # L2 差分（vs tests/python_ref）
   test_reapeaks_fixture.py            # L3 REAPER fixture 语义验证

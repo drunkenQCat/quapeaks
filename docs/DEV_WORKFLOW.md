@@ -1,4 +1,4 @@
-# reapeaks-rs 并行开发工作流（subagent + worktree + gh PR）
+# quapeaks 并行开发工作流（subagent + worktree + gh PR）
 
 > 本文是 subagent 协作的"交接包"，subagent 开工前**必须通读**本文件与
 > 其引用的契约文档。主 agent 与各 subagent 的分工、文件所有权、验收标准均以此为准。
@@ -6,7 +6,7 @@
 ## 1. 仓库拓扑
 
 ```
-origin: https://github.com/drunkenQCat/reapeaks-rs.git
+origin: https://github.com/drunkenQCat/quapeaks.git
 分支:   main（开发主线）
 ```
 
@@ -36,7 +36,7 @@ origin: https://github.com/drunkenQCat/reapeaks-rs.git
 
 ```bash
 # 公共编译产物目录（两个 worktree 共享，避免重复编译 pyo3）
-export CARGO_TARGET_DIR=/home/deck/MyCode/reapeaks-rs/.cargo-target
+export CARGO_TARGET_DIR=/home/deck/MyCode/quapeaks/.cargo-target
 # Python 虚拟环境（已装 numpy 2.5.2 + maturin 1.14.1）
 .venv/bin/python   # 或 uv run python
 ```

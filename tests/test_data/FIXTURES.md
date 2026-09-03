@@ -1,7 +1,7 @@
 # `.ReaPeaks` Fixture 规格
 
 > 目标：以 **REAPER 真机生成**的 `.ReaPeaks` 作为解析测试的真实基准，
-> 验证 reapeaks-rs 生成器/解析器与 REAPER 的字节级格式兼容。
+> 验证 quapeaks 生成器/解析器与 REAPER 的字节级格式兼容。
 >
 > 源 wav 由 `gen_fixtures.py` 确定性生成（`*.wav` 被 gitignore，不入库）；
 > `.ReaPeaks` 由用户在 REAPER 中打开对应 wav 生成后放回本目录（可提交）。

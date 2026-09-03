@@ -1,4 +1,4 @@
-# reapeaks-rs 代码架构
+# quapeaks 代码架构
 
 > 状态：已确认（2025-08-15）｜配套文档：`technical-selection.md`（crate 选型）、`golden-verification.md`（测试与 golden 策略）
 
@@ -25,13 +25,13 @@ src/
 ## 2. 数据流
 
 ```
-Python（MAW 侧）                 reapeaks-rs
+Python（MAW 侧）                 quapeaks
 ffmpeg 子进程 ──pipe 1–4MB 块──▶ feed(&[i16 交错]) ──▶ wave/spectral/loudness 累加器
                                                      （各带 carry 状态，内存有界）
                               finish() ──▶ format::assemble() ──▶ RPKN bytes
 ```
 
-**职责边界（不变式）**：reapeaks-rs 只做纯计算内核，接收"已解码的 s16le 交错字节"；
+**职责边界（不变式）**：quapeaks 只做纯计算内核，接收"已解码的 s16le 交错字节"；
 ffmpeg 子进程管理（查找/缺失降级/stderr/进程生命周期/缓存复用）全部留在 MAW 的
 `reapeaks.py`。Python 侧唯一改动：读块从 64KB 加大到 **1–4 MB**（并行度考量，见 §4）。
 
@@ -55,13 +55,13 @@ ffmpeg 子进程管理（查找/缺失降级/stderr/进程生命周期/缓存复
 - **FFT 资源复用**：`realfft::RealFftPlanner` 预计算 2048 点 plan；每条 worker 线程一块 scratch + 预生成 Hanning 窗；杜绝每次 FFT 重复分配
 - GIL：feed/finish 全程 `py.allow_threads` 包裹；Python 侧循环仅在块边界拿 GIL
 
-## 5. Python API（`reapeaks` 模块）
+## 5. Python API（`quapeaks` 模块）
 
 ```python
-import reapeaks
+import quapeaks
 
 # 流式（无缝替换 _ReaPeaksStreamer）
-s = reapeaks.ReapeaksStreamer(
+s = quapeaks.ReapeaksStreamer(
     sample_rate, channels,
     divs=None,                    # None → 默认 300/20/1 峰值每秒三层
     features=("wave",),           # ("wave",) | ("wave","spectral") 等任一子集，默认只 wave
@@ -71,7 +71,7 @@ s.feed(chunk_bytes)               # 零拷贝 view，重活在 allow_threads 内
 s.finish(src_timestamp=0, src_filesize=0) -> bytes
 
 # bulk 快速入口（全量并行）
-reapeaks.generate(pcm_bytes, sample_rate, channels, **同上) -> bytes
+quapeaks.generate(pcm_bytes, sample_rate, channels, **同上) -> bytes
 ```
 
 - 输入输出都是 `bytes`（不引 numpy crate）；`features` 为字符串 tuple（与 Python 风格一致）
