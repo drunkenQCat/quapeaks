@@ -22,6 +22,7 @@ REAPER 在首次导入媒体时生成 `.ReaPeaks` 峰值文件，用于波形 / 
 - **分块不变性**：任意分块 `feed` 与一次喂完，输出逐字节一致。
 - **精度契约**：wave 层与 Python 参考实现逐字节一致；spectral ±1 容差；loudness 1 ulp 容差。
 - **abi3 wheel**：单份 wheel 覆盖多个 Python 版本（requires-python ≥ 3.10）。
+- **文件命名策略**：本包只产出 bytes，不落盘；产物规范后缀由 `quapeaks.FILE_SUFFIX`（`.quapeaks`）给出，`quapeaks.REAPER_SUFFIXES` 列出 REAPER 自有的 `.ReaPeaks` 拼写，供读取既有缓存时做大小写不敏感匹配。
 
 ## 安装
 

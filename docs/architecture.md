@@ -33,7 +33,7 @@ ffmpeg 子进程 ──pipe 1–4MB 块──▶ feed(&[i16 交错]) ──▶ w
 
 **职责边界（不变式）**：quapeaks 只做纯计算内核，接收"已解码的 s16le 交错字节"；
 ffmpeg 子进程管理（查找/缺失降级/stderr/进程生命周期/缓存复用）全部留在 MAW 的
-`reapeaks.py`。Python 侧唯一改动：读块从 64KB 加大到 **1–4 MB**（并行度考量，见 §4）。
+`reapeaks.py`。**文件名（含后缀）同样由调用方决定**，本包只公布规范后缀常量 `quapeaks.FILE_SUFFIX`（见 `python/quapeaks/__init__.py`）。Python 侧唯一改动：读块从 64KB 加大到 **1–4 MB**（并行度考量，见 §4）。
 
 **核心不变式**：feed 支持任意分块（1..N 字节），输出 ≡ 一次喂完全部输入（chunk 切分不变性）；残余帧 carry 跨块保持。
 
