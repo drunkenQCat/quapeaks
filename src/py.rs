@@ -5,6 +5,10 @@
 //!   （`feed(bytes)` / `finish(src_timestamp=0, src_filesize=0) -> bytes`）
 //! - `generate(pcm, sample_rate, channels, ...) -> bytes`：bulk 快速入口
 //!
+//! 双方言（`flavor`）：`"reapeaks"` 吐 `RPKN`（与 REAPER 真机逐字节可比，
+//! 是格式正确性的独立基准）；`"quapeaks"` 同布局但吐 `QPK`+版本位，
+//! 允许携带 REAPER 不认的自研层。缺省 `"reapeaks"`，即历史行为不变。
+//!
 //! 所有重活在 `py.detach(...)` 中执行（释放 GIL，pyo3 0.29 API）；
 //! 输入输出均为 bytes，不依赖 numpy。
 
@@ -13,6 +17,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 use pyo3_stub_gen::{define_stub_info_gatherer, derive::*};
 
+use crate::format::Flavor;
 use crate::options::{Feature, OptionsError, StreamerOptions};
 use crate::streamer::ReapeaksStreamer as CoreStreamer;
 
@@ -30,6 +35,21 @@ fn parse_features(features: Option<Vec<String>>) -> PyResult<Vec<Feature>> {
             Feature::parse(name).ok_or_else(|| PyValueError::new_err(format!("未知特性名: {name}")))
         })
         .collect()
+}
+
+/// 解析 flavor 参数：None → 缺省方言（`reapeaks`，即 RPKN）。
+///
+/// 版本位不由调用方传入：magic 版本描述的是**本库实现的算法口径**，
+/// 让外部随意指定等于允许伪造不存在的版本。
+fn parse_flavor(flavor: Option<&str>) -> PyResult<Flavor> {
+    match flavor {
+        None => Ok(Flavor::DEFAULT),
+        Some(name) => Flavor::parse(name).ok_or_else(|| {
+            PyValueError::new_err(format!(
+                "未知 flavor: {name}（可用 'reapeaks' | 'quapeaks'）"
+            ))
+        }),
+    }
 }
 
 /// 流式生成器（对 Python 暴露）。
@@ -51,19 +71,25 @@ impl ReapeaksStreamer {
     /// :param features: 生成特性子集，``None`` 或 ``("wave",)`` 为默认；
     ///   可选 ``"wave" / "spectral" / "loudness"``
     /// :param mipmap_levels: 保留最细的 N 层（默认 1）
+    /// :param flavor: 容器方言 ``"reapeaks"``（RPKN，缺省）或 ``"quapeaks"``
+    ///   （QPK+版本位，允许自研层）
     #[new]
-    #[pyo3(signature = (sample_rate, channels, divs=None, features=None, mipmap_levels=1))]
+    #[pyo3(signature = (sample_rate, channels, divs=None, features=None, mipmap_levels=1,
+                        flavor=None))]
     fn new(
         sample_rate: u32,
         channels: u32,
         divs: Option<Vec<u32>>,
         features: Option<Vec<String>>,
         mipmap_levels: usize,
+        flavor: Option<&str>,
     ) -> PyResult<Self> {
         let features = parse_features(features)?;
-        let options =
+        let flavor = parse_flavor(flavor)?;
+        let mut options =
             StreamerOptions::new(sample_rate, channels, divs, Some(features), mipmap_levels)
                 .map_err(to_py_err)?;
+        options.flavor = flavor;
         let inner = CoreStreamer::new(sample_rate, channels, options).map_err(to_py_err)?;
         Ok(ReapeaksStreamer { inner })
     }
@@ -80,7 +106,7 @@ impl ReapeaksStreamer {
         result.map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
-    /// 冲刷并返回完整 `.ReaPeaks` 字节。
+    /// 冲刷并返回完整容器字节（方言由构造期 `flavor` 决定）。
     #[pyo3(signature = (src_timestamp=0, src_filesize=0))]
     fn finish(
         &mut self,
@@ -94,12 +120,12 @@ impl ReapeaksStreamer {
     }
 }
 
-/// bulk 快速入口：一次性传入全部 s16le 交错 PCM，返回完整 RPKN 字节。
+/// bulk 快速入口：一次性传入全部 s16le 交错 PCM，返回完整容器字节。
 ///
-/// 参数语义同 `ReapeaksStreamer`；入口内部整段并行处理。
+/// 参数语义同 `ReapeaksStreamer`（含 `flavor`）；入口内部整段并行处理。
 #[gen_stub_pyfunction]
 #[pyfunction]
-#[pyo3(signature = (pcm, sample_rate, channels, divs=None, features=None, mipmap_levels=1, src_timestamp=0, src_filesize=0))]
+#[pyo3(signature = (pcm, sample_rate, channels, divs=None, features=None, mipmap_levels=1, src_timestamp=0, src_filesize=0, flavor=None))]
 #[allow(clippy::too_many_arguments)]
 fn generate(
     py: Python<'_>,
@@ -111,10 +137,14 @@ fn generate(
     mipmap_levels: usize,
     src_timestamp: i32,
     src_filesize: i32,
+    flavor: Option<&str>,
 ) -> PyResult<Py<PyBytes>> {
     let features = parse_features(features)?;
-    let options = StreamerOptions::new(sample_rate, channels, divs, Some(features), mipmap_levels)
-        .map_err(to_py_err)?;
+    let flavor = parse_flavor(flavor)?;
+    let mut options =
+        StreamerOptions::new(sample_rate, channels, divs, Some(features), mipmap_levels)
+            .map_err(to_py_err)?;
+    options.flavor = flavor;
     let bytes = py.detach(move || -> Result<Vec<u8>, PyErr> {
         let mut streamer = CoreStreamer::new(sample_rate, channels, options).map_err(to_py_err)?;
         streamer

@@ -55,6 +55,25 @@ ffmpeg 子进程管理（查找/缺失降级/stderr/进程生命周期/缓存复
 - **FFT 资源复用**：`realfft::RealFftPlanner` 预计算 2048 点 plan；每条 worker 线程一块 scratch + 预生成 Hanning 窗；杜绝每次 FFT 重复分配
 - GIL：feed/finish 全程 `py.allow_threads` 包裹；Python 侧循环仅在块边界拿 GIL
 
+## 4b. 容器方言与版本位
+
+magic 是**参数**（`Flavor`），不是常量替换。两种方言共用同一 18B 全局头与同一
+套层编码，唯一差别就是前 4 字节：
+
+| 方言 | magic | 用途 |
+|---|---|---|
+| `Flavor::Reaper`（缺省） | `RPKN` | 与 REAPER 真机 fixture 逐字节对照，守住**独立于自产代码**的基准 |
+| `Flavor::Native` | `QPK` + `NATIVE_VERSION` | 写 `.quapeaks`，可携带 REAPER 不认的自研层 |
+
+两条约束是刻意的：
+
+1. **版本位不由调用方传入。** magic 版本描述的是本库实现的算法口径，开参数
+   等于允许外部伪造不存在的版本。版本只在 `format.rs` 的 `NATIVE_VERSION`
+   一处定义，bump 它即把 `QPK1` 改成 `QPK2`。取可打印 ASCII 是为了 hexdump
+   可读、grep 得动（与 REAPER 用 `RPK`+`M/N/L` 同构）。
+2. **REAPER 兼容模式留在公开 API 里，不做成测试内部专用。** 否则真机逐字节
+   对照这条基准会随内部重构悄悄失效，而没有任何外部信号能发现它。
+
 ## 5. Python API（`quapeaks` 模块）
 
 ```python

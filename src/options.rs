@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use crate::format::Flavor;
+
 /// 可生成的 mipmap 类型。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Feature {
@@ -46,6 +48,9 @@ pub struct StreamerOptions {
     pub features: Vec<Feature>,
     /// 保留最细的 N 个 wave/spectral 层（1 = 只保留最细层）。
     pub mipmap_levels: usize,
+    /// 容器方言（magic 与是否允许自研层）。缺省 `Flavor::Reaper`，即输出
+    /// 与改名前逐字节一致；需要自研层时改设 `Flavor::Native`。
+    pub flavor: Flavor,
 }
 
 /// 选项校验错误（Python 侧映射为 `ValueError`）。
@@ -135,6 +140,7 @@ impl StreamerOptions {
             divs,
             features,
             mipmap_levels,
+            flavor: Flavor::DEFAULT,
         })
     }
 
@@ -216,6 +222,15 @@ mod tests {
             StreamerOptions::new(44100, 2, None, None, 0),
             Err(OptionsError::EmptyMipmapLevels)
         );
+    }
+
+    #[test]
+    fn flavor_defaults_to_reaper_and_is_opt_in() {
+        let opts = StreamerOptions::new(44100, 1, None, None, 3).unwrap();
+        assert_eq!(opts.flavor, Flavor::Reaper, "缺省必须保持 RPKN 历史行为");
+        let mut opts = StreamerOptions::new(44100, 1, None, None, 3).unwrap();
+        opts.flavor = Flavor::Native;
+        assert_eq!(opts.flavor, Flavor::Native);
     }
 
     #[test]

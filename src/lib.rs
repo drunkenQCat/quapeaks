@@ -17,6 +17,8 @@ pub mod py;
 #[cfg(feature = "py")]
 pub use py::stub_info;
 
-pub use format::{assemble, LayerData, MipmapHeader};
+pub use format::{
+    assemble, Flavor, LayerData, MipmapHeader, NATIVE_MAGIC, NATIVE_VERSION, REAPER_MAGIC,
+};
 pub use options::{Feature, OptionsError, StreamerOptions};
 pub use streamer::ReapeaksStreamer;

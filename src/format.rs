@@ -1,8 +1,8 @@
-//! RPKN v1.1 字节组装（header + mipmap headers + 数据段）。
+//! RPKN / QPK 字节组装（header + mipmap headers + 数据段）。
 //!
 //! 布局（`reapeaks-knowledge/reapeaks.txt`）：
 //! ```text
-//! 4B magic "RPKN" | 1B channels | 1B mipmap_count
+//! 4B magic（随方言而变，见 `Flavor`） | 1B channels | 1B mipmap_count
 //! | 4B sample_rate | 4B src_timestamp | 4B src_filesize
 //! | 每层 8B: <i32 div, u32 npeak>
 //! | 数据段：wave 全部层 → spectral 全部层 → loudness 全部层
@@ -27,14 +27,70 @@ pub struct LayerData {
     pub data: Vec<Vec<u8>>,
 }
 
-/// RPKN magic（v1.1）。
-pub const MAGIC: &[u8; 4] = b"RPKN";
+/// REAPER 原生 magic（v1.1，显式 min/max）。
+pub const REAPER_MAGIC: [u8; 4] = *b"RPKN";
 
-/// 组装完整 `.ReaPeaks` 字节。
+/// quapeaks 自有格式的**版本位**。算法口径变化时 bump 这一个常量即可，
+/// magic 随之变成 `QPK2`/`QPK3`…；取可打印 ASCII 是为了 hexdump 可读、
+/// 且 grep 得动（与 REAPER 用 `RPK`+`M/N/L` 同构）。
+pub const NATIVE_VERSION: u8 = b'1';
+
+/// quapeaks 自有 magic：`QPK` + 版本位。
+pub const NATIVE_MAGIC: [u8; 4] = [b'Q', b'P', b'K', NATIVE_VERSION];
+
+/// 容器方言：只决定 4B magic，其余全局头布局与层编码完全相同。
 ///
-/// 参数顺序即数据段顺序（wave → spectral → loudness）；`layers` 之外的
-/// 全局头字段由调用方给定。输出与 Python 参考 `_assemble` 逐字节一致。
+/// 分成两种方言的理由是基准与自由度不可兼得：
+/// - 要守住「与 REAPER 真机产物逐字节一致」这条**独立于自产代码**的基准，
+///   就必须能吐 `RPKN`；
+/// - 要在容器里携带 REAPER 不认的自研层，就必须有自己的 magic，
+///   否则版本语义会被谎报成 REAPER v1.1。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Flavor {
+    /// REAPER 原生：吐 `RPKN`，与真机 fixture 逐字节可比。
+    Reaper,
+    /// quapeaks 自有：吐 `QPK` + 版本位，允许携带自研层。
+    Native,
+}
+
+impl Flavor {
+    /// 缺省方言：保持历史行为（`RPKN`），不改变任何既有调用方的输出。
+    pub const DEFAULT: Flavor = Flavor::Reaper;
+
+    /// 该方言的 4B magic。
+    pub const fn magic(self) -> [u8; 4] {
+        match self {
+            Flavor::Reaper => REAPER_MAGIC,
+            Flavor::Native => NATIVE_MAGIC,
+        }
+    }
+
+    /// 规范名（与 `parse` 互逆）。
+    pub const fn name(self) -> &'static str {
+        match self {
+            Flavor::Reaper => "reapeaks",
+            Flavor::Native => "quapeaks",
+        }
+    }
+
+    /// 从 Python 侧字符串解析：`"reapeaks" | "quapeaks"`。
+    pub fn parse(s: &str) -> Option<Flavor> {
+        match s {
+            "reapeaks" => Some(Flavor::Reaper),
+            "quapeaks" => Some(Flavor::Native),
+            _ => None,
+        }
+    }
+}
+
+/// 组装完整容器字节。
+///
+/// `flavor` 只影响 4B magic。`Flavor::Reaper` 的输出与 Python 参考 `_assemble`
+/// 逐字节一致（独立基准）；`Flavor::Native` 同布局但换 magic，并允许携带
+/// REAPER 不认的自研层。参数顺序即数据段顺序（wave → spectral → loudness
+/// → 自研层）；`layers` 之外的全局头字段由调用方给定。
 pub fn assemble(
+    flavor: Flavor,
     channels: u8,
     sample_rate: u32,
     src_timestamp: i32,
@@ -48,7 +104,7 @@ pub fn assemble(
         .map(|d| d.len())
         .sum();
     let mut out = Vec::with_capacity(18 + mipmap_count * 8 + data_size);
-    out.extend_from_slice(MAGIC);
+    out.extend_from_slice(&flavor.magic());
     out.push(channels);
     debug_assert!(mipmap_count <= u8::MAX as usize);
     out.push(mipmap_count as u8);
@@ -103,7 +159,7 @@ mod tests {
             headers: vec![wave_header(147, 3)],
             data: vec![vec![1, 2, 3, 4]],
         };
-        let out = assemble(2, 44100, 123, 456, &[wave]);
+        let out = assemble(Flavor::Reaper, 2, 44100, 123, 456, &[wave]);
         // 4B magic + 1B ch + 1B count + 4B sr + 4B ts + 4B fs
         assert_eq!(&out[0..4], b"RPKN");
         assert_eq!(out[4], 2);
@@ -133,7 +189,7 @@ mod tests {
             headers: vec![loudness_header(1)],
             data: vec![vec![5, 6]],
         };
-        let out = assemble(1, 8000, 0, 0, &[wave, spec, loud]);
+        let out = assemble(Flavor::Reaper, 1, 8000, 0, 0, &[wave, spec, loud]);
         assert_eq!(out[5], 3); // mipmap_count
         assert_eq!(&out[42..], &[1, 2, 3, 4, 5, 6]); // 18 头 + 3*8 mipmap 头 = 42
     }
@@ -144,7 +200,14 @@ mod tests {
             headers: vec![wave_header(0x0102_0304, 0x0506_0708)],
             data: vec![vec![1]],
         };
-        let out = assemble(1, 0x0A0B_0C0D, 0x1112_1314, 0x1516_1718, &[wave]);
+        let out = assemble(
+            Flavor::Reaper,
+            1,
+            0x0A0B_0C0D,
+            0x1112_1314,
+            0x1516_1718,
+            &[wave],
+        );
         assert_eq!(&out[6..10], &[0x0D, 0x0C, 0x0B, 0x0A]);
         assert_eq!(&out[10..14], &[0x14, 0x13, 0x12, 0x11]);
         assert_eq!(&out[14..18], &[0x18, 0x17, 0x16, 0x15]);
@@ -157,5 +220,48 @@ mod tests {
         assert_eq!(spectral_header(1).div, -('s' as i32));
         assert_eq!(loudness_header(1).div, -('r' as i32));
         assert!(wave_header(100, 1).div > 0);
+    }
+    #[test]
+    fn reaper_flavor_keeps_rpkn_magic() {
+        assert_eq!(Flavor::Reaper.magic(), *b"RPKN");
+        assert_eq!(Flavor::Reaper, Flavor::DEFAULT);
+    }
+
+    #[test]
+    fn native_flavor_magic_is_same_length_and_printable() {
+        let magic = Flavor::Native.magic();
+        assert_eq!(magic.len(), Flavor::Reaper.magic().len(), "magic 必须同长");
+        assert_eq!(&magic[0..3], b"QPK");
+        assert!(
+            magic[3].is_ascii_graphic(),
+            "版本位取可打印 ASCII，保证 hexdump/grep 可用"
+        );
+        assert_eq!(magic, NATIVE_MAGIC);
+        assert_eq!(NATIVE_MAGIC[3], NATIVE_VERSION);
+    }
+
+    #[test]
+    fn flavors_differ_only_in_magic() {
+        let wave = LayerData {
+            headers: vec![wave_header(147, 3)],
+            data: vec![vec![1, 2, 3, 4]],
+        };
+        let layers = [wave];
+        let reaper = assemble(Flavor::Reaper, 2, 44100, 123, 456, &layers);
+        let native = assemble(Flavor::Native, 2, 44100, 123, 456, &layers);
+        assert_eq!(reaper.len(), native.len(), "方言不得改变字节数");
+        assert_eq!(&reaper[4..], &native[4..], "除 magic 外必须逐字节相同");
+        assert_eq!(&reaper[0..4], b"RPKN");
+        assert_eq!(&native[0..4], &NATIVE_MAGIC);
+    }
+
+    #[test]
+    fn flavor_names_round_trip_and_reject_unknown() {
+        for flavor in [Flavor::Reaper, Flavor::Native] {
+            assert_eq!(Flavor::parse(flavor.name()), Some(flavor));
+        }
+        assert_eq!(Flavor::parse(""), None);
+        assert_eq!(Flavor::parse("moypeaks"), None);
+        assert_eq!(Flavor::parse("RPKN"), None);
     }
 }

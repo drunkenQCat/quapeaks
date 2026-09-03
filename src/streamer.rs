@@ -255,6 +255,7 @@ impl ReapeaksStreamer {
             });
         }
         format::assemble(
+            self.options.flavor,
             self.channels as u8,
             self.sample_rate,
             src_timestamp,
