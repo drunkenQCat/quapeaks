@@ -1,4 +1,4 @@
-"""reapeaks Rust 生成器基准：墙钟、吞吐、输出一致性。
+"""quapeaks Rust 生成器基准：墙钟、吞吐、输出一致性。
 
 用法：
     python bench/bench_compare.py [--seconds 60] [--sr 48000] [--channels 2]
@@ -19,7 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
-import reapeaks
+import quapeaks
 
 
 def gen_pcm(sr: int, channels: int, seconds: float, seed: int = 1) -> bytes:
@@ -55,14 +55,14 @@ def bench(args: argparse.Namespace) -> None:
     features = [f.strip() for f in args.features.split(",") if f.strip()]
     pcm_mb = len(pcm) / 1e6
 
-    out = reapeaks.generate(
+    out = quapeaks.generate(
         pcm, args.sr, args.channels,
         features=features, mipmap_levels=args.mipmap_levels,
     )
     digest = hashlib.sha256(out).hexdigest()
 
     def do_generate() -> bytes:
-        return reapeaks.generate(
+        return quapeaks.generate(
             pcm, args.sr, args.channels,
             features=features, mipmap_levels=args.mipmap_levels,
         )
@@ -78,7 +78,7 @@ def bench(args: argparse.Namespace) -> None:
 
     if args.streaming:
         def do_stream() -> bytes:
-            s = reapeaks.ReapeaksStreamer(
+            s = quapeaks.ReapeaksStreamer(
                 args.sr, args.channels,
                 features=features, mipmap_levels=args.mipmap_levels,
             )

@@ -8,5 +8,5 @@ __pycache__/
 *.ReaPeaks.maw
 
 # 生成的类型桩（cargo run --bin stub_gen --features py 产物，不入 Git）
-python/reapeaks/_native.pyi
-python/reapeaks/_native/
+python/quapeaks/_native.pyi
+python/quapeaks/_native/

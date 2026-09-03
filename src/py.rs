@@ -34,7 +34,7 @@ fn parse_features(features: Option<Vec<String>>) -> PyResult<Vec<Feature>> {
 
 /// 流式生成器（对 Python 暴露）。
 #[gen_stub_pyclass]
-#[pyclass(module = "reapeaks._native")]
+#[pyclass(module = "quapeaks._native")]
 pub struct ReapeaksStreamer {
     inner: CoreStreamer,
 }
@@ -125,10 +125,10 @@ fn generate(
     Python::attach(|py| Ok(PyBytes::new(py, &bytes).unbind()))
 }
 
-/// `reapeaks._native` 模块入口（`__init__.py` 再导出为公共 API）。
+/// `quapeaks._native` 模块入口（`__init__.py` 再导出为公共 API）。
 #[pymodule]
 #[pyo3(name = "_native")]
-fn reapeaks(m: &Bound<'_, PyModule>) -> PyResult<()> {
+fn quapeaks(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<ReapeaksStreamer>()?;
     m.add_function(wrap_pyfunction!(generate, m)?)?;
     Ok(())
