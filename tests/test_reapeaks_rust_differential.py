@@ -81,10 +81,10 @@ def _rust_generate(pcm, sr, ch, features, mipmap_levels=1, divs=None):
     )
 
 
-def _ref_generate(pcm, sr, ch, features, mipmap_levels=1, divs=None):
+def _ref_generate(pcm, sr, ch, features, mipmap_levels=1, divs=None, src_timestamp=0, src_filesize=0):
     s = ref.ReapeaksStreamer(sr, ch, divs=divs, features=features, mipmap_levels=mipmap_levels)
     s.feed(pcm)
-    return s.finish()
+    return s.finish(src_timestamp=src_timestamp, src_filesize=src_filesize)
 
 
 def _split_layers(out: bytes, headers: list[tuple[int, int]], data_start: int, ch: int):
@@ -217,6 +217,24 @@ class DifferentialSwitchTests(unittest.TestCase):
         # 参考不暴露 ts/fs 参数，改为直接检查 Rust 侧元数据写回
         self.assertEqual(r[10:14], struct.pack("<i", 12345))
         self.assertEqual(r[14:18], struct.pack("<i", 67890))
+
+    @unittest.skipUnless(READY, "reapeaks 或 python_ref 未就绪")
+    def test_header_metadata_accepts_large_filesize(self) -> None:
+        """官方规格为「stat() 值的低 32 位」：>2^31 的大文件必须能写入。
+
+        2_903_746_742 是真实 2.7GiB 媒体的大小；REAPER 真机对同一文件写出的
+        头字节即 b6 a8 13 ad（无符号位型）。
+        """
+        sr, ch = 8000, 1
+        pcm = _synthetic_pcm(sr, ch, 0.1)
+        r = reapeaks.generate(
+            pcm, sr, ch, features=["wave"],
+            src_timestamp=1_704_691_847, src_filesize=2_903_746_742,
+        )
+        p = _ref_generate(pcm, sr, ch, ("wave",), src_timestamp=1_704_691_847, src_filesize=2_903_746_742)
+        self.assertEqual(r, p)
+        self.assertEqual(r[10:14], struct.pack("<I", 1_704_691_847))
+        self.assertEqual(r[14:18], struct.pack("<I", 2_903_746_742))
 
 
 class DifferentialChunkingTests(unittest.TestCase):

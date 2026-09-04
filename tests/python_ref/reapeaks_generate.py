@@ -405,7 +405,9 @@ class ReapeaksStreamer:
         out += MAGIC
         out += bytes([self.channels])
         out += bytes([len(all_headers)])
-        out += struct.pack("<iii", self.sample_rate, src_timestamp, src_filesize)
+        # 官方规格：mtime/size 只存 stat() 值的低 32 位（大文件 >2^31 亦然）。
+        out += struct.pack("<i", self.sample_rate)
+        out += struct.pack("<II", src_timestamp & 0xFFFF_FFFF, src_filesize & 0xFFFF_FFFF)
         for div, npeak in all_headers:
             out += struct.pack("<ii", div, npeak)
         for buf in self._w_out:

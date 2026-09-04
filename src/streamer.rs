@@ -160,14 +160,15 @@ impl ReapeaksStreamer {
     }
 
     /// 冲刷所有层并组装 RPKN 字节。`src_timestamp`/`src_filesize` 写入
-    /// 全局头（low 32 bits）。可重复调用（结果一致），但返回后不可再 feed。
-    pub fn finish(&mut self, src_timestamp: i32, src_filesize: i32) -> Vec<u8> {
+    /// 全局头（官方规格为 stat() 值的低 32 位，调用方负责先取模）。
+    /// 可重复调用（结果一致），但返回后不可再 feed。
+    pub fn finish(&mut self, src_timestamp: u32, src_filesize: u32) -> Vec<u8> {
         self.finished = true;
         self.assemble(src_timestamp, src_filesize)
     }
 
     /// 组装 RPKN（wave flush → loudness pad/truncate → spectral trim → assemble）。
-    fn assemble(&mut self, src_timestamp: i32, src_filesize: i32) -> Vec<u8> {
+    fn assemble(&mut self, src_timestamp: u32, src_filesize: u32) -> Vec<u8> {
         // wave：flush 残留
         for layer in &mut self.wave_layers {
             layer.finish();

@@ -7,6 +7,9 @@
 //! | 每层 8B: <i32 div, u32 npeak>
 //! | 数据段：wave 全部层 → spectral 全部层 → loudness 全部层
 //! ```
+//! `src_timestamp`/`src_filesize` 官方规格为 stat() 值的**低 32 位**
+//! （"low 32 bits of last modified time / file size"），仅作更新检测指纹；
+//! 本模块按 u32 位型原样写入，截断由入口（py.rs 的 low32）完成。
 //! 本模块是纯函数组装，不关心层语义；div 符号由调用方给定
 //! （wave 为正，spectral 为 `-(int)'s'`，loudness 为 `-(int)'r'`）。
 
@@ -33,12 +36,13 @@ pub const MAGIC: &[u8; 4] = b"RPKN";
 /// 组装完整 `.ReaPeaks` 字节。
 ///
 /// 参数顺序即数据段顺序（wave → spectral → loudness）；`layers` 之外的
-/// 全局头字段由调用方给定。输出与 Python 参考 `_assemble` 逐字节一致。
+/// 全局头字段由调用方给定（按官方规格取低 32 位后的值）。输出与
+/// Python 参考 `_assemble` 逐字节一致。
 pub fn assemble(
     channels: u8,
     sample_rate: u32,
-    src_timestamp: i32,
-    src_filesize: i32,
+    src_timestamp: u32,
+    src_filesize: u32,
     layers: &[LayerData],
 ) -> Vec<u8> {
     let mipmap_count: usize = layers.iter().map(|l| l.headers.len()).sum();
@@ -108,10 +112,10 @@ mod tests {
         assert_eq!(&out[0..4], b"RPKN");
         assert_eq!(out[4], 2);
         assert_eq!(out[5], 1);
-        // sample_rate LE i32
-        assert_eq!(&out[6..10], &44100i32.to_le_bytes());
-        assert_eq!(&out[10..14], &123i32.to_le_bytes());
-        assert_eq!(&out[14..18], &456i32.to_le_bytes());
+        // sample_rate LE u32
+        assert_eq!(&out[6..10], &44100u32.to_le_bytes());
+        assert_eq!(&out[10..14], &123u32.to_le_bytes());
+        assert_eq!(&out[14..18], &456u32.to_le_bytes());
         // mipmap header: div(147) LE, npeak(3) LE
         assert_eq!(&out[18..22], &147i32.to_le_bytes());
         assert_eq!(&out[22..26], &3i32.to_le_bytes());
@@ -157,5 +161,21 @@ mod tests {
         assert_eq!(spectral_header(1).div, -('s' as i32));
         assert_eq!(loudness_header(1).div, -('r' as i32));
         assert!(wave_header(100, 1).div > 0);
+    }
+
+    #[test]
+    fn large_filesize_written_as_low_32_bits() {
+        // 官方规格：size 字段为 stat() 值的低 32 位（"low 32 bits of file size"）。
+        // 2_903_746_742 (>2^31) 是真实 2.7GiB 媒体的大小，REAPER 真机写出的
+        // 字节即 b6 a8 13 ad（u32 位型，按 i32 解读才会显示为负数）。
+        let wave = LayerData {
+            headers: vec![wave_header(160, 1)],
+            data: vec![vec![0]],
+        };
+        let out = assemble(2, 48_000, 1_704_691_847, 2_903_746_742, &[wave]);
+        assert_eq!(&out[10..14], &[0x87, 0x88, 0x9B, 0x65]);
+        assert_eq!(&out[14..18], &[0xB6, 0xA8, 0x13, 0xAD]);
+        // i64 → 低 32 位的截断由入口 low32 完成（见 py.rs），此处验证
+        // u32 位型原样落盘、不做任何二次解释。
     }
 }
