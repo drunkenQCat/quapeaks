@@ -1,6 +1,6 @@
 [package]
 name = "quapeaks"
-version = "0.3.1"
+version = "2026.0.0"
 edition = "2021"
 rust-version = "1.83"
 description = "REAPER .ReaPeaks generator: streaming wave/spectral/loudness mipmaps, PyO3 bindings"

@@ -142,6 +142,16 @@ docs/                                 # 架构 / 选型 / golden 方案
 - `docs/golden-verification.md` —— 三层 golden 验收方案
 - `reapeaks-knowledge/` —— 格式规范与 MAW 参考实现
 
+## 版本
+
+quapeaks 用 CalVer `2026.x.y`（= 2026 年起的发行线），与继承自 reapeaks-rs 的
+`0.1.0`–`0.3.x` 序号刻意断开，避免误读成"比 reapeaks 旧"。tag 形式 `v2026.x.y`，
+CI 的 `Set version from tag` 会把它同步进 `Cargo.toml` 与 `pyproject.toml`。
+
+注意这与**容器格式版本位**是两件事：magic 第 4 字节（当前 `QPK1`）描述的是
+内核实现的算法口径，只在 `format.rs::NATIVE_VERSION` 一处 bump；发行版本可以
+因为文档、打包等非算法改动前进，而格式版本位不动。
+
 ## License
 
 `MIT OR Apache-2.0`（双许可，任选其一）。

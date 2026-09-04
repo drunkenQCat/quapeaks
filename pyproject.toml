@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "quapeaks"
-version = "0.3.1"
+version = "2026.0.0"
 description = "REAPER .ReaPeaks generator: streaming wave/spectral/loudness mipmaps (Rust core)"
 requires-python = ">=3.10"
 license = { text = "MIT OR Apache-2.0" }
