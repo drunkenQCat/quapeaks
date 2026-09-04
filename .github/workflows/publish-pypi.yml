@@ -53,6 +53,11 @@ jobs:
         run: cargo run --bin stub_gen --features py
 
       - name: Set version from tag
+        # 版本号只在 tag 推送时存在：dispatch 触发下 GITHUB_REF_NAME 是分支名
+        # （如 main），照抄会把 version 写成非法值，maturin 直接报
+        # 「unexpected character 'm' while parsing major version number」。
+        # 非 tag 触发（仅构建验证）沿用仓库内已有的 version。
+        if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
           set -euo pipefail
@@ -98,6 +103,11 @@ jobs:
         run: cargo run --bin stub_gen --features py
 
       - name: Set version from tag
+        # 版本号只在 tag 推送时存在：dispatch 触发下 GITHUB_REF_NAME 是分支名
+        # （如 main），照抄会把 version 写成非法值，maturin 直接报
+        # 「unexpected character 'm' while parsing major version number」。
+        # 非 tag 触发（仅构建验证）沿用仓库内已有的 version。
+        if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
           set -euo pipefail
