@@ -131,15 +131,20 @@ impl ReapeaksStreamer {
     }
 
     /// 冲刷并返回完整容器字节（方言由构造期 `flavor` 决定）。
+    ///
+    /// `src_timestamp`/`src_filesize` 接受任意 Python int（含 >2^31 的大文件值），
+    /// 按官方规格取低 32 位写入全局头。
     #[pyo3(signature = (src_timestamp=0, src_filesize=0))]
     fn finish(
         &mut self,
         py: Python<'_>,
-        src_timestamp: i32,
-        src_filesize: i32,
+        src_timestamp: i64,
+        src_filesize: i64,
     ) -> PyResult<Py<PyBytes>> {
         let inner = &mut self.inner;
-        let bytes = py.detach(move || inner.finish(src_timestamp, src_filesize));
+        let timestamp = low32(src_timestamp);
+        let filesize = low32(src_filesize);
+        let bytes = py.detach(move || inner.finish(timestamp, filesize));
         Python::attach(|py| Ok(PyBytes::new(py, &bytes).unbind()))
     }
 }
@@ -159,8 +164,8 @@ fn generate(
     divs: Option<Vec<u32>>,
     features: Option<Vec<String>>,
     mipmap_levels: usize,
-    src_timestamp: i32,
-    src_filesize: i32,
+    src_timestamp: i64,
+    src_filesize: i64,
     flavor: Option<&str>,
 ) -> PyResult<Py<PyBytes>> {
     let features = parse_features(features)?;
@@ -169,14 +174,36 @@ fn generate(
         StreamerOptions::new(sample_rate, channels, divs, Some(features), mipmap_levels)
             .map_err(to_py_err)?;
     options.flavor = flavor;
+    let timestamp = low32(src_timestamp);
+    let filesize = low32(src_filesize);
     let bytes = py.detach(move || -> Result<Vec<u8>, PyErr> {
         let mut streamer = CoreStreamer::new(sample_rate, channels, options).map_err(to_py_err)?;
         streamer
             .feed(pcm)
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
-        Ok(streamer.finish(src_timestamp, src_filesize))
+        Ok(streamer.finish(timestamp, filesize))
     })?;
     Python::attach(|py| Ok(PyBytes::new(py, &bytes).unbind()))
+}
+
+/// 官方规格：全局头的 mtime/size 只存 `stat()` 值的低 32 位
+///（reapeaks-knowlege/reapeaks.txt，"low 32 bits"）。负数按二进制补码取低位。
+fn low32(value: i64) -> u32 {
+    (value as u64 & 0xFFFF_FFFF) as u32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::low32;
+
+    #[test]
+    fn low32_takes_low_bits_of_wide_values() {
+        assert_eq!(low32(2_903_746_742), 2_903_746_742); // 真实 2.7GiB 媒体
+        assert_eq!(low32(0x1_0000_0005), 0x0000_0005);
+        assert_eq!(low32(0x2_0000_00FF), 0x0000_00FF);
+        assert_eq!(low32(-1), 0xFFFF_FFFF); // 补码低位
+        assert_eq!(low32(12345), 12345);
+    }
 }
 
 /// `quapeaks._native` 模块入口（`__init__.py` 再导出为公共 API）。
