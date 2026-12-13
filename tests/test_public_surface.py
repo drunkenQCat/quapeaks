@@ -23,7 +23,10 @@ class PublicSurfaceTests(unittest.TestCase):
     def test_public_symbols(self):
         self.assertEqual(
             sorted(quapeaks.__all__),
-            ["FILE_SUFFIX", "REAPER_SUFFIXES", "ReapeaksStreamer", "generate"],
+            [
+                "FILE_SUFFIX", "REAPER_SUFFIXES", "ReapeaksStreamer",
+                "generate", "loudness_stats", "wave_peak_bytes",
+            ],
         )
         self.assertTrue(callable(quapeaks.generate))
         self.assertTrue(callable(quapeaks.ReapeaksStreamer))

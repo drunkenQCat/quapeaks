@@ -3,11 +3,11 @@
 公共 API 由 Rust 实现（``quapeaks._native``），本包只做再导出。
 文件命名策略（``FILE_SUFFIX`` / ``REAPER_SUFFIXES``）由本包定义 —— Rust 内核只做
 纯计算，既不决定文件名也不落盘。
-类型桩 ``_native/__init__.pyi`` 由 ``cargo run --bin stub_gen --features py``
+类型桩 ``_native.pyi`` 由 ``cargo run --bin stub_gen --features py``
 生成（构建产物，不入 Git）。
 """
 
-from ._native import ReapeaksStreamer, generate
+from ._native import ReapeaksStreamer, generate, loudness_stats, wave_peak_bytes
 
 # 本包产物的规范文件名后缀。
 #
@@ -24,4 +24,6 @@ __all__ = [
     "REAPER_SUFFIXES",
     "ReapeaksStreamer",
     "generate",
+    "loudness_stats",
+    "wave_peak_bytes",
 ]

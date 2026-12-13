@@ -7,6 +7,8 @@
 pub mod format;
 pub mod loudness;
 pub mod options;
+#[cfg(any(feature = "py", test))]
+mod read;
 pub mod selfwave;
 pub mod spectral;
 pub mod streamer;
