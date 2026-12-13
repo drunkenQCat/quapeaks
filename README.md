@@ -94,6 +94,41 @@ data = quapeaks.generate(
 
 > `ReapeaksStreamer` 的构造参数为 `(sample_rate, channels, ...)`；`generate` 的签名是 `(pcm, sample_rate, channels, ...)`。
 
+## 批量读取单层缓存
+
+调用方解析容器头、匹配媒体和音轨、选择层，并按声明的桶数检查长度。
+以下函数接收单层原始 `bytes`，不含任何文件头或层前缀。计算期间释放 GIL。
+声道数范围为 1–255，每桶恰好 `4 * channels` 字节。声道数越界或末桶不完整会抛出
+`ValueError`。如果恰好少了完整的桶，只有调用方能根据层表识别。
+
+```python
+import struct
+import quapeaks
+
+# 同一时间桶，左右声道各一对 (高, 低)
+wave = struct.pack("<hhhh", 16384, -100, 100, -32768)
+assert quapeaks.wave_peak_bytes(wave, 2) == struct.pack("bb", -127, 64)
+
+levels = struct.pack("<ffff", 0.5, 0.25, float("nan"), 1.0)
+count, peak, mean, rms, p95 = quapeaks.loudness_stats(levels, 2)
+assert (count, peak, mean, p95) == (2, 1.0, 0.75, 1.0)
+```
+
+- `wave_peak_bytes(data, channels)` 支持 QPK1 / RPKN 的小端有符号 i16 高低峰对。
+  按桶取跨声道的最低和最高值，按 Python `round(x * 127 / 32768)` 量化，
+  每桶输出两个有符号 i8 字节，顺序为低、高。空输入返回 `b""`。
+  不适用于镜像峰 RPKM、浮点范围 RPKL 或自研单声道层。原始字节无法自识别格式，
+  调用方须按 magic 和层类型分派，遇到旧格式或旧版库时保留原读取路径。
+- `loudness_stats(data, channels, percentile=0.95)` 接收每声道一个小端 f32 线性电平。
+  每桶仅保留有限值中的最大值，整桶无有限值则跳过。空输入或无有效桶返回 `None`。
+  其余情况返回有效桶数、最大值、均值、RMS 和指定分位值的五元组。分位参数须在
+  `(0, 1]` 内，越界抛出 `ValueError`。按升序第 `ceil(percentile * count)` 项取值，
+  从 1 开始，不插值。均值和 RMS 使用 f64 补偿求和，与简单累加可能相差末位。
+
+安装本地 release wheel 后运行 `python bench/bench_read.py --seconds 60 4920 --rounds 10`。
+脚本用固定种子生成双声道层，先对照 Python 结果，再交替计时。仅测两层计算与绑定调用，
+不含文件读取、容器解析、Base64 编码或绘制。
+
 ## 精度与验收
 
 - wave 层：全整数 min/max，与 Python 参考实现**逐字节一致**。

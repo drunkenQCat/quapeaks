@@ -1,6 +1,7 @@
 //! PyO3 绑定（`py` feature）——薄翻译层，不含生成逻辑。
 //!
 //! 暴露：
+//! - `wave_peak_bytes` / `loudness_stats`：对调用方选定的单层缓存做批量计算
 //! - `ReapeaksStreamer`：与 Python 参考 `_ReaPeaksStreamer` 同构的类
 //!   （`feed(bytes)` / `finish(src_timestamp=0, src_filesize=0) -> bytes`）
 //! - `generate(pcm, sample_rate, channels, ...) -> bytes`：bulk 快速入口
@@ -186,6 +187,39 @@ fn generate(
     Python::attach(|py| Ok(PyBytes::new(py, &bytes).unbind()))
 }
 
+/// 将 QPK1 / RPKN 的单层交错 i16le (高, 低) 峰归约为单声道 i8 (低, 高)。
+/// 输入不含容器头。空层返回空 bytes，声道数非法或末行不完整抛 ValueError。
+#[gen_stub_pyfunction]
+#[pyfunction]
+fn wave_peak_bytes(
+    py: Python<'_>,
+    #[gen_stub(override_type(type_repr = "bytes"))] data: &[u8],
+    channels: i32,
+) -> PyResult<Py<PyBytes>> {
+    let bytes = py
+        .detach(|| crate::read::peaks(data, channels))
+        .map_err(PyValueError::new_err)?;
+    Ok(PyBytes::new(py, &bytes).unbind())
+}
+
+/// 对单层交错 f32le 响度取每桶有限声道最大值，返回 (有效桶数, 最大值, 均值, RMS, 分位值)。
+/// percentile 取 (0, 1]，按 nearest rank 选择。无有效桶返回 None。
+#[gen_stub_pyfunction]
+#[pyfunction]
+#[pyo3(signature = (data, channels, percentile=0.95))]
+#[allow(clippy::type_complexity)]
+fn loudness_stats(
+    py: Python<'_>,
+    #[gen_stub(override_type(type_repr = "bytes"))] data: &[u8],
+    channels: i32,
+    percentile: f64,
+) -> PyResult<Option<(usize, f64, f64, f64, f64)>> {
+    let stats = py
+        .detach(|| crate::read::loudness(data, channels, percentile))
+        .map_err(PyValueError::new_err)?;
+    Ok(stats.map(|s| (s.count, s.max, s.mean, s.rms, s.percentile)))
+}
+
 /// 官方规格：全局头的 mtime/size 只存 `stat()` 值的低 32 位
 ///（reapeaks-knowlege/reapeaks.txt，"low 32 bits"）。负数按二进制补码取低位。
 fn low32(value: i64) -> u32 {
@@ -210,6 +244,8 @@ mod tests {
 #[pymodule]
 #[pyo3(name = "_native")]
 fn quapeaks(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(wave_peak_bytes, m)?)?;
+    m.add_function(wrap_pyfunction!(loudness_stats, m)?)?;
     m.add_class::<ReapeaksStreamer>()?;
     m.add_function(wrap_pyfunction!(generate, m)?)?;
     Ok(())
