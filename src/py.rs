@@ -188,7 +188,9 @@ fn generate(
 }
 
 /// 将 QPK1 / RPKN 的单层交错 i16le (高, 低) 峰归约为单声道 i8 (低, 高)。
-/// 输入不含容器头。空层返回空 bytes，声道数非法或末行不完整抛 ValueError。
+/// 输入不含容器头。空层返回空 bytes。
+/// channels 超出有符号 32 位整数范围时抛 OverflowError。
+/// 转换后声道数不在 1–255 范围内或末桶不完整时抛 ValueError。
 #[gen_stub_pyfunction]
 #[pyfunction]
 fn wave_peak_bytes(
@@ -203,7 +205,10 @@ fn wave_peak_bytes(
 }
 
 /// 对单层交错 f32le 响度取每桶有限声道最大值，返回 (有效桶数, 最大值, 均值, RMS, 分位值)。
-/// percentile 取 (0, 1]，按 nearest rank 选择。无有效桶返回 None。
+/// percentile 取 (0, 1]，越界抛 ValueError。按 nearest rank 选择，无有效桶返回 None。
+/// 均值和 RMS 使用 f64 补偿求和。正负桶值大幅抵消时，均值与简单累加的差异可能远超末位。
+/// channels 超出有符号 32 位整数范围时抛 OverflowError。
+/// 转换后声道数不在 1–255 范围内或末桶不完整时抛 ValueError。
 #[gen_stub_pyfunction]
 #[pyfunction]
 #[pyo3(signature = (data, channels, percentile=0.95))]

@@ -78,11 +78,18 @@ class LayerTests(unittest.TestCase):
         extreme = struct.pack("<f", 3.4e38)
         self.assertTrue(math.isfinite(quapeaks.loudness_stats(extreme, 1)[3]))
 
+    def test_mean_with_cancellation(self):
+        raw = struct.pack("<3f", 1e30, 1, -1e30)
+        self.assertEqual(quapeaks.loudness_stats(raw, 1)[2], 1 / 3)
+
     def test_empty_and_invalid(self):
         self.assertEqual(quapeaks.wave_peak_bytes(b"", 2), b"")
         self.assertIsNone(quapeaks.loudness_stats(b"", 2))
         for fn in (quapeaks.wave_peak_bytes, quapeaks.loudness_stats):
-            for channels in (-1, 0, 256):
+            for channels in (-(2**31) - 1, 2**31):
+                with self.assertRaises(OverflowError):
+                    fn(b"", channels)
+            for channels in (-(2**31), -1, 0, 256, 2**31 - 1):
                 with self.assertRaises(ValueError):
                     fn(b"", channels)
             for size in (1, 2, 4, 7, 9):
